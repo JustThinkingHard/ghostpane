@@ -192,7 +192,7 @@ def t_raw_session():
     start = time.time()
     for f in frames: r.send(FRAME, f); assert r.recv() == (ACK, b'')
     speed = sum(map(len, frames)) * 8e-6 / (time.time() - start)
-    r.s.close(); pc.wait_for('status idle')
+    r.s.close(); pc.wait_for('player closed') # Windows does not share the file before
     with open(os.path.join(pc.folder, 'video.hevc'), 'rb') as f: assert f.read() == b''.join(frames)
     r = RawMac(pc.port); r.hello(may=0, token=token); r.accepted()
     for _ in range(300): r.send(FRAME, b'x'); assert r.recv() == (ACK, b'')

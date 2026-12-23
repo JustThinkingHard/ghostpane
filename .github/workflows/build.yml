@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 jobs:
-  windows:
+  windows-tests:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -22,6 +22,15 @@ jobs:
           $code = $LASTEXITCODE
           $out | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { Write-Host "::error::$_" }
           exit $code
+
+  windows-app:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
       - name: Package
         run: |
           try { ./windows/package.ps1 } catch { Write-Host "::error::$_"; exit 1 }
