@@ -6,6 +6,7 @@ using System.Drawing;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Windows.Forms;
 
 namespace Ghostpane
 {
@@ -19,7 +20,10 @@ namespace Ghostpane
                 { "monitor", () => { MonitorMode m = MainMonitor.Get(); return m.Width + "x" + m.Height + " @ " + m.MilliHertz / 1000; } },
                 { "identity", () => Identity(folder) },
                 { "discovery", () => Discovery() },
-                { "code window", () => { using (var w = new CodeWindow("Test Mac", "123456")) { w.Show(); w.Refresh(); return w.ClientSize.ToString(); } } },
+                { "code window", () => Draw(new CodeWindow("Test Mac", "123456"), logPath + ".code.png") },
+                { "window, waiting", () => Draw(Window(null, true, 0), logPath + ".waiting.png") },
+                { "window, connected", () => Draw(Window("Test MacBook", true, 2), logPath + ".connected.png") },
+                { "window, not visible", () => Draw(Window(null, false, 1), logPath + ".hidden.png") },
                 { "player", () => Player() },
             };
             int failures = 0;
@@ -34,6 +38,30 @@ namespace Ghostpane
             }
             try { Directory.Delete(folder, true); } catch (IOException) { }
             return failures;
+        }
+
+        static Form Window(string mac, bool visible, int macs)
+        {
+            var state = new AppState
+            {
+                ConnectedMac = mac, Visible = visible, Name = "GAMING-PC", Address = "192.168.1.20", Monitor = "2560 \u00D7 1440 at 144 Hz",
+                Macs = new List<KeyValuePair<string, string>>(), StartsWithWindows = true,
+            };
+            for (int i = 0; i < macs; i++) state.Macs.Add(new KeyValuePair<string, string>(i.ToString(), "Mac " + i));
+            return new StatusWindow(() => state, id => { }, on => { });
+        }
+
+        static string Draw(Form form, string path)
+        {
+            using (form)
+            using (var image = new Bitmap(form.Width, form.Height))
+            {
+                form.Show();
+                form.Refresh();
+                form.DrawToBitmap(image, new Rectangle(Point.Empty, form.Size));
+                image.Save(path);
+                return form.ClientSize.ToString();
+            }
         }
 
         static string Identity(string folder)

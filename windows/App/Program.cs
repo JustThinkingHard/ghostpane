@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace Ghostpane
 {
@@ -17,14 +18,16 @@ namespace Ghostpane
         const int PreferredPort = 47800;
 
         readonly NotifyIcon _tray;
-        readonly ToolStripMenuItem _statusItem, _addressItem, _forgetItem;
+        readonly ToolStripMenuItem _statusItem;
         readonly Control _ui; // brings calls back to the interface thread
         readonly Store _store;
         readonly Server _server;
         readonly Advertiser _advertiser;
         Form _codeWindow;
+        StatusWindow _window; // null while closed
+        string _connectedMac;
 
-        public TrayApp()
+        public TrayApp(bool showWindow, WaitHandle showRequested)
         {
             _ui = new Control();
             _ui.CreateControl();
@@ -36,29 +39,25 @@ namespace Ghostpane
                 data => ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser));
 
             _statusItem = new ToolStripMenuItem { Enabled = false };
-            _addressItem = new ToolStripMenuItem { Enabled = false };
-            _forgetItem = new ToolStripMenuItem("Forget paired Macs...", null, (s, e) => Forget());
             var menu = new ContextMenuStrip();
-            menu.Items.AddRange(new ToolStripItem[] { _statusItem, _addressItem, new ToolStripSeparator(), _forgetItem,
+            menu.Items.AddRange(new ToolStripItem[] { _statusItem, new ToolStripSeparator(),
+                new ToolStripMenuItem("Open Ghostpane", null, (s, e) => ShowWindow()),
                 new ToolStripMenuItem("Quit", null, (s, e) => ExitThread()) });
-            menu.Opening += (s, e) =>
-            {
-                _addressItem.Text = "Address: " + Addresses();
-                _forgetItem.Enabled = _store.Count > 0;
-            };
             _tray = new NotifyIcon
             {
                 Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
                 ContextMenuStrip = menu,
                 Visible = true,
             };
+            _tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
             SetStatus(null);
 
             _server = new Server(_store, this, PreferredPort);
             _advertiser = new Advertiser(_server.Port, _store.Id);
-            if (_store.Count == 0)
-                _tray.ShowBalloonTip(10000, "Ghostpane is ready", "Open Ghostpane on your Mac and choose " +
-                    Environment.MachineName + " from its menu.", ToolTipIcon.Info);
+            Autostart.EnableOnFirstRun();
+            // Set by another copy of the app, when the user opens it again.
+            ThreadPool.RegisterWaitForSingleObject(showRequested, (o, timedOut) => OnUi(ShowWindow), null, Timeout.Infinite, false);
+            if (showWindow) ShowWindow();
         }
 
         protected override void ExitThreadCore()
@@ -67,6 +66,39 @@ namespace Ghostpane
             _advertiser.Dispose();
             _server.Dispose();
             base.ExitThreadCore();
+        }
+
+        void ShowWindow()
+        {
+            if (_window == null)
+            {
+                _window = new StatusWindow(GetState, _server.Forget, Autostart.Set);
+                _window.FormClosed += (s, e) => _window = null; // a closed form disposes of itself
+                _window.Show();
+            }
+            if (_window.WindowState == FormWindowState.Minimized) _window.WindowState = FormWindowState.Normal;
+            _window.Activate();
+        }
+
+        AppState GetState()
+        {
+            string monitor;
+            try
+            {
+                MonitorMode m = MainMonitor.Get();
+                monitor = m.Width + " \u00D7 " + m.Height + " at " + m.MilliHertz / 1000 + " Hz";
+            }
+            catch (IOException) { monitor = "unknown"; }
+            return new AppState
+            {
+                ConnectedMac = _connectedMac,
+                Visible = _advertiser.Registered,
+                Name = Environment.MachineName,
+                Address = Addresses(),
+                Monitor = monitor,
+                Macs = _store.Macs(),
+                StartsWithWindows = Autostart.Enabled,
+            };
         }
 
         string Addresses()
@@ -79,14 +111,7 @@ namespace Ghostpane
                 .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
                 .Select(a => a.Address + (_server.Port == PreferredPort ? "" : ":" + _server.Port));
             string all = string.Join(", ", found);
-            return all.Length > 0 ? all : "no network";
-        }
-
-        void Forget()
-        {
-            if (MessageBox.Show("Forget every paired Mac? Each one will need a new code to connect.", "Ghostpane",
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
-                _server.ForgetMacs();
+            return all.Length > 0 ? all : null;
         }
 
         void OnUi(Action action)
@@ -103,6 +128,8 @@ namespace Ghostpane
         {
             OnUi(() =>
             {
+                _connectedMac = mac;
+                if (_window != null) _window.UpdateState();
                 string text = mac == null ? "Waiting for a Mac" : "Connected to " + mac;
                 _statusItem.Text = text;
                 text = "Ghostpane: " + text;
@@ -161,6 +188,36 @@ namespace Ghostpane
         }
     }
 
+    // Per user, so that changing it needs no administrator.
+    static class Autostart
+    {
+        const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Settings = @"Software\Ghostpane";
+
+        public static bool Enabled
+        {
+            get { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue("Ghostpane") != null; }
+        }
+
+        public static void Set(bool on)
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Run))
+            {
+                if (on) key.SetValue("Ghostpane", "\"" + Application.ExecutablePath + "\" --background");
+                else key.DeleteValue("Ghostpane", false);
+            }
+        }
+
+        public static void EnableOnFirstRun()
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Settings))
+            {
+                if (key.GetValue("Configured") != null) return;
+                key.SetValue("Configured", 1);
+            }
+            Set(true);
+        }
+    }
+
     static class Program
     {
         [STAThread]
@@ -170,10 +227,12 @@ namespace Ghostpane
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2 && args[0] == "--self-test") return SelfTest.Run(args[1]);
             bool first;
-            using (new Mutex(true, @"Local\Ghostpane", out first)) // one instance per user session
+            // One instance per user session: opening the app again shows the window of the first.
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\GhostpaneShow"))
+            using (new Mutex(true, @"Local\Ghostpane", out first))
             {
-                if (!first) return 0;
-                Application.Run(new TrayApp());
+                if (!first) { show.Set(); return 0; }
+                Application.Run(new TrayApp(!args.Contains("--background"), show));
             }
             return 0;
         }

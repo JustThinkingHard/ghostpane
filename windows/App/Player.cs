@@ -16,6 +16,8 @@ namespace Ghostpane
         {
             string mpv = Path.Combine(folder, @"mpv\mpv.exe");
             var info = new ProcessStartInfo(mpv,
+                // A live display is never rewound: keep no past video in memory.
+                "--cache=no --demuxer-max-bytes=16MiB --demuxer-max-back-bytes=0 " +
                 "--no-config --profile=low-latency --untimed --fs --hwdec=d3d11va --no-audio --no-osc --no-ytdl " +
                 "--cursor-autohide=always --input-terminal=no --no-input-default-bindings " +
                 "--input-conf=\"" + Path.Combine(folder, "mpv-input.conf") + "\" " +

@@ -22,10 +22,8 @@ Get-Content $log | ForEach-Object { Check 'self-test' ($_ -like 'ok*') $_ }
 
 $rule = netsh advfirewall firewall show rule name=Ghostpane verbose | Out-String
 Check 'firewall rule' ($rule -match 'LocalSubnet' -and $rule -match 'Ghostpane\.exe')
-$run = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run').Ghostpane
-Check 'starts at login' ($run -eq "`"$app\Ghostpane.exe`"") $run
 
-$ghostpane = Start-Process "$app\Ghostpane.exe" -PassThru
+$ghostpane = Start-Process "$app\Ghostpane.exe" '--background' -PassThru
 $client = $null
 for ($i = 0; $i -lt 40 -and -not $client; $i++) {
     Start-Sleep -Milliseconds 250
@@ -33,8 +31,25 @@ for ($i = 0; $i -lt 40 -and -not $client; $i++) {
 }
 Check 'listens' ($null -ne $client)
 if ($client) { $client.Close() }
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Ghostpane
+Check 'starts at login' ($run -eq "`"$app\Ghostpane.exe`" --background") $run
+
+function Memory { $ghostpane.Refresh(); [math]::Round($ghostpane.PrivateMemorySize64 / 1MB) }
+Start-Sleep 3
+$ghostpane.Refresh()
+Check 'no window in the background' ($ghostpane.MainWindowHandle -eq 0)
+$idle = Memory
 $again = Start-Process "$app\Ghostpane.exe" -PassThru
 Check 'single instance' ($again.WaitForExit(10000) -and -not $ghostpane.HasExited)
+Start-Sleep 3
+$ghostpane.Refresh()
+Check 'opening it again shows the window' ($ghostpane.MainWindowHandle -ne 0)
+$open = Memory
+$ghostpane.CloseMainWindow() | Out-Null
+Start-Sleep 2
+Check 'keeps running once the window is closed' (-not $ghostpane.HasExited)
+Check 'memory' ($idle -lt 60 -and $open -lt 80) "$idle MB in the background, $open MB with the window"
+Write-Host "::notice::Private memory: $idle MB in the background, $open MB with the window"
 
 Check 'update while running' ((Setup $setup) -eq 0)
 Check 'uninstall' ((Setup "$app\unins000.exe") -eq 0)

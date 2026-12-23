@@ -39,7 +39,8 @@ namespace Ghostpane
         readonly Completed _callback; // kept alive for native code
         readonly Timer _timer;
         Request _request;
-        bool _registered, _disposed;
+        volatile bool _registered; // read without the lock, which is held while waiting for Windows
+        bool _disposed;
         uint _status;
 
         public uint LastStatus { get { return _status; } }
@@ -88,7 +89,7 @@ namespace Ghostpane
             if (DnsServiceDeRegister(ref _request, IntPtr.Zero) == Pending) _done.WaitOne(2000);
         }
 
-        public bool Registered { get { lock (_lock) return _registered; } }
+        public bool Registered { get { return _registered; } }
 
         public void Dispose()
         {

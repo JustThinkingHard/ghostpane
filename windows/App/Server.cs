@@ -100,7 +100,7 @@ namespace Ghostpane
             else File.Move(temporary, path);
         }
 
-        static string Hash(byte[] token)
+        public static string Hash(byte[] token)
         {
             using (SHA256 sha = SHA256.Create()) return Convert.ToBase64String(sha.ComputeHash(token));
         }
@@ -116,12 +116,16 @@ namespace Ghostpane
             lock (_lock) { _macs[Hash(token)] = name; Save(); }
         }
 
-        public void ForgetAll()
+        // The id of a Mac is the hash of its token.
+        public List<KeyValuePair<string, string>> Macs()
         {
-            lock (_lock) { _macs.Clear(); Save(); }
+            lock (_lock) return _macs.OrderBy(m => m.Value, StringComparer.CurrentCultureIgnoreCase).ThenBy(m => m.Key).ToList();
         }
 
-        public int Count { get { lock (_lock) return _macs.Count; } }
+        public void Forget(string id)
+        {
+            lock (_lock) { if (_macs.Remove(id)) Save(); }
+        }
 
         void Save()
         {
@@ -183,11 +187,11 @@ namespace Ghostpane
             _listener.Stop();
         }
 
-        // Ends the current session, and forgets every Mac.
-        public void ForgetMacs()
+        // Also ends its session, if it is connected.
+        public void Forget(string id)
         {
-            _store.ForgetAll();
-            lock (_lock) { if (_active != null) _active.Close(); }
+            _store.Forget(id);
+            lock (_lock) { if (_active != null && Store.Hash(_activeToken) == id) _active.Close(); }
         }
 
         void AcceptLoop()

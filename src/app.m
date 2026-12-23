@@ -2,6 +2,7 @@
 #import "display.h"
 #import "link.h"
 #import "stream.h"
+#import "window.h"
 #import <AppKit/AppKit.h>
 #import <ServiceManagement/ServiceManagement.h>
 
@@ -9,7 +10,7 @@ static const char SERVICE[] = "_ghostpane._tcp";
 static NSString *const DEFAULT_PORT = @"47800";
 static NSString *const TARGET = @"target";   // the PC to stay connected to
 static NSString *const LARGE_TEXT = @"largeText";
-static NSString *const SHOW_MENU = @"io.github.justthinkinghard.ghostpane.show";
+static NSString *const SHOW_WINDOW = @"io.github.justthinkinghard.ghostpane.show";
 static const double KEEP_DISPLAY = 15; // seconds the display outlives a lost connection
 static const double BITRATE = 50;      // Mb/s
 
@@ -29,7 +30,7 @@ static void later(void (^block)(void)) {
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
-@interface App : NSObject <NSApplicationDelegate, NSMenuDelegate, LinkDelegate>
+@interface App : NSObject <NSApplicationDelegate, NSMenuDelegate, LinkDelegate, StatusWindowDelegate>
 @end
 
 @implementation App {
@@ -49,7 +50,8 @@ static void later(void (^block)(void)) {
     int _streamFailures; // in a row, reset once frames get through
     NSTimer *_retry, *_dropDisplay;
     NSAlert *_codeAlert;
-    BOOL _menuOpen;
+    StatusWindow *_window;
+    NSString *_stats; // while connected
 }
 
 #pragma mark - Start and stop
@@ -57,7 +59,7 @@ static void later(void (^block)(void)) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     NSString *me = NSBundle.mainBundle.bundleIdentifier;
     if (me && [NSRunningApplication runningApplicationsWithBundleIdentifier:me].count > 1) {
-        [NSDistributedNotificationCenter.defaultCenter postNotificationName:SHOW_MENU
+        [NSDistributedNotificationCenter.defaultCenter postNotificationName:SHOW_WINDOW
                                                                      object:nil
                                                                    userInfo:nil
                                                          deliverImmediately:YES];
@@ -70,11 +72,13 @@ static void later(void (^block)(void)) {
     _item.menu = [[NSMenu alloc] init];
     _item.menu.delegate = self;
     _item.menu.autoenablesItems = NO;
+    _window = [[StatusWindow alloc] init];
+    _window.delegate = self;
     [self setStatus:nil];
     [self startBrowsing];
     [NSDistributedNotificationCenter.defaultCenter addObserver:self
-                                                      selector:@selector(showMenu)
-                                                          name:SHOW_MENU
+                                                      selector:@selector(showWindow)
+                                                          name:SHOW_WINDOW
                                                         object:nil
                                             suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
 
@@ -91,13 +95,18 @@ static void later(void (^block)(void)) {
     if (last && _pairings[last]) {
         _target = [self pcForKey:last];
         [self connectMayPair:NO];
-    } else if (!_pairings.count) {
-        [self showMenu]; // first use: there is no window to show that it opened
     }
+    if (![self openedAtLogin]) [self showWindow];
+}
+
+- (BOOL)openedAtLogin {
+    NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    return event.eventID == kAEOpenApplication &&
+           [event paramDescriptorForKeyword:keyAEPropData].enumCodeValue == keyAELaunchedAsLogInItem;
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
-    [self showMenu];
+    [self showWindow];
     return NO;
 }
 
@@ -176,7 +185,7 @@ static void later(void (^block)(void)) {
                     if (!self->_link && self->_retry) [self retryNow]; // it is back
                 }
             }
-            if (self->_menuOpen) [self menuNeedsUpdate:self->_item.menu];
+            [self->_window refresh];
         });
     __weak App *weakSelf = self;
     nw_browser_set_state_changed_handler(_browser, ^(nw_browser_state_t state, nw_error_t error) {
@@ -378,6 +387,7 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
         @"typed" : @(_found[_target.key] == nil),
     };
     [self savePairings];
+    [_window refresh];
 }
 
 - (BOOL)largeTextFor:(MonitorMode)monitor {
@@ -439,9 +449,11 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
         if (!app) return;
         if (s.fps > 0) app->_streamFailures = 0;
         if (app->_connected)
-            [app setStatus:[NSString stringWithFormat:@"%@ — %.0f fps, %.0f ms", name, s.fps, s.latency * 1000]];
+            app->_stats = [NSString stringWithFormat:@"%.0f fps · %.0f ms delay", s.fps, s.latency * 1000];
+        [app->_window refresh];
     };
     _connected = YES;
+    _stats = nil;
     [self setStatus:[NSString stringWithFormat:@"Connected to %@", name]];
     [_streamer startWithDisplay:_display.displayID];
 }
@@ -484,25 +496,75 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
 
 #pragma mark - Interface
 
-// Opens the menu near the top of the screen. The icon may be out of sight, in
-// a crowded menu bar or behind the notch.
-- (void)showMenu {
-    later(^{
-        if (self->_menuOpen || NSApp.modalWindow) return;
-        [NSApp activateIgnoringOtherApps:YES];
-        NSRect area = NSScreen.screens.firstObject.visibleFrame;
-        [self->_item.menu popUpMenuPositioningItem:nil
-                                        atLocation:NSMakePoint(NSMidX(area) - 120, NSMaxY(area) - 40)
-                                            inView:nil];
-    });
+- (void)showWindow {
+    [_window show];
 }
 
-- (void)menuWillOpen:(NSMenu *)menu {
-    _menuOpen = YES;
+- (WindowState *)windowState {
+    WindowState *s = [[WindowState alloc] init];
+    s.level = _connected ? WindowConnected : _target ? WindowBusy : WindowIdle;
+    s.title = _status ?: @"Not connected";
+    if (_connected) {
+        DisplayMode mode = _display.mode;
+        s.detail = [NSString stringWithFormat:@"%u × %u at %.0f Hz%@", mode.width, mode.height, mode.hz,
+                                              _stats ? [@" · " stringByAppendingString:_stats] : @""];
+    } else {
+        s.detail = _target ? @"This can take a few seconds." : @"Choose a PC to extend your screen to.";
+    }
+    NSMutableArray *rows = [NSMutableArray array];
+    for (PC *pc in [self knownPCs]) {
+        BOOL current = [pc.key isEqual:_target.key], paired = _pairings[pc.key] != nil;
+        PCRow *row = [[PCRow alloc] init];
+        row.key = pc.key;
+        row.name = pc.name;
+        row.detail = current && _connected ? @"Connected"
+                     : current             ? @"Connecting…"
+                     : !pc.endpoint        ? @"Paired, not on the network"
+                     : paired              ? (_found[pc.key] ? @"Paired, ready to connect" : @"Paired, added by address")
+                                           : @"New: needs a code";
+        row.button = current ? (_connected ? @"Disconnect" : @"Cancel") : pc.endpoint ? @"Connect" : nil;
+        [rows addObject:row];
+    }
+    s.rows = rows;
+    s.needsPermission = !CGPreflightScreenCaptureAccess();
+    s.largeText = [self largeTextFor:_monitor];
+    s.openAtLogin = SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
+    return s;
 }
 
-- (void)menuDidClose:(NSMenu *)menu {
-    _menuOpen = NO;
+- (void)windowDidPressPC:(NSString *)key {
+    if ([key isEqual:_target.key])
+        [self forgetTarget];
+    else
+        [self chooseTarget:[self pcForKey:key]];
+}
+
+- (void)windowDidPressPermission {
+    [self askForScreenRecording];
+}
+
+- (void)windowDidPressConnectByAddress {
+    [self connectByAddress:nil];
+}
+
+- (void)windowDidToggleLargeText {
+    [self toggleLargeText:nil];
+}
+
+- (void)windowDidToggleOpenAtLogin {
+    [self toggleLogin:nil];
+}
+
+// Those on the network, then the paired ones that are not.
+- (NSArray<PC *> *)knownPCs {
+    NSMutableDictionary<NSString *, PC *> *pcs = [_found mutableCopy];
+    for (NSString *key in _pairings)
+        if (!pcs[key]) pcs[key] = [self pcForKey:key];
+    if (_target && !pcs[_target.key]) pcs[_target.key] = _target; // an address being tried
+    return [pcs.allValues sortedArrayUsingComparator:^NSComparisonResult(PC *a, PC *b) {
+        if (!a.endpoint != !b.endpoint) return a.endpoint ? NSOrderedAscending : NSOrderedDescending;
+        return [a.name localizedStandardCompare:b.name];
+    }];
 }
 
 - (void)alert:(NSString *)title details:(NSString *)details {
@@ -537,6 +599,7 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
     NSString *symbol = _connected ? @"rectangle.on.rectangle.fill" : @"rectangle.on.rectangle";
     _item.button.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Ghostpane"];
     _item.button.toolTip = status ?: @"Ghostpane";
+    [_window refresh];
 }
 
 - (NSMenuItem *)add:(NSString *)title action:(SEL)action to:(NSMenu *)menu {
@@ -548,32 +611,15 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
-    if (_status) {
-        [self add:_status action:NULL to:menu];
-        [self add:@"Disconnect" action:@selector(disconnect:) to:menu];
-        [menu addItem:NSMenuItem.separatorItem];
-    }
-
-    NSMutableDictionary<NSString *, PC *> *pcs = [_found mutableCopy];
-    for (NSString *key in _pairings) // typed addresses are never found by the browser
-        if (!pcs[key] && [_pairings[key][@"typed"] boolValue]) pcs[key] = [self pcForKey:key];
-    [self add:pcs.count ? @"Extend to" : @"Looking for PCs running Ghostpane…" action:NULL to:menu];
-    for (PC *pc in [pcs.allValues sortedArrayUsingComparator:^(PC *a, PC *b) {
-             return [a.name localizedStandardCompare:b.name];
-         }]) {
-        NSMenuItem *item = [self add:pc.name action:@selector(choose:) to:menu];
-        item.representedObject = pc;
-        item.indentationLevel = 1;
-        item.state = [pc.key isEqual:_target.key] ? (_connected ? NSControlStateValueOn : NSControlStateValueMixed)
-                                                  : NSControlStateValueOff;
-    }
-    [self add:@"Connect by Address…" action:@selector(connectByAddress:) to:menu];
+    [self add:_status ?: @"Not connected" action:NULL to:menu];
+    if (_target) [self add:_connected ? @"Disconnect" : @"Cancel" action:@selector(disconnect:) to:menu];
     [menu addItem:NSMenuItem.separatorItem];
-
-    [self add:@"Larger Text (Retina)" action:@selector(toggleLargeText:) to:menu].state =
-        [self largeTextFor:_monitor];
-    [self add:@"Open at Login" action:@selector(toggleLogin:) to:menu].state =
-        SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
+    for (PC *pc in [self knownPCs]) {
+        if (!pc.endpoint || [pc.key isEqual:_target.key]) continue;
+        [self add:[@"Connect to " stringByAppendingString:pc.name] action:@selector(choose:) to:menu]
+            .representedObject = pc.key;
+    }
+    [self add:@"Open Ghostpane…" action:@selector(showWindow) to:menu];
     if (_pairings.count) [self add:@"Forget Paired PCs…" action:@selector(forgetPairings:) to:menu];
     [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *quit = [menu addItemWithTitle:@"Quit Ghostpane" action:@selector(terminate:) keyEquivalent:@"q"];
@@ -585,17 +631,13 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
 }
 
 - (void)choose:(NSMenuItem *)item {
-    PC *pc = item.representedObject;
-    if ([pc.key isEqual:_target.key] && _connected)
-        [self forgetTarget];
-    else
-        [self chooseTarget:pc];
+    [self chooseTarget:[self pcForKey:item.representedObject]];
 }
 
 - (void)connectByAddress:(id)sender {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"Connect by address";
-    alert.informativeText = @"For a PC that is not listed. Its address is in the Ghostpane menu on the PC.";
+    alert.informativeText = @"For a PC that is not listed. Its address is in the Ghostpane window on the PC.";
     [alert addButtonWithTitle:@"Connect"];
     [alert addButtonWithTitle:@"Cancel"];
     NSTextField *field = [NSTextField textFieldWithString:@""];
@@ -615,6 +657,7 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
 
 - (void)toggleLargeText:(id)sender {
     [NSUserDefaults.standardUserDefaults setBool:![self largeTextFor:_monitor] forKey:LARGE_TEXT];
+    [_window refresh];
     if (_connected) [self connectMayPair:NO]; // recreates the display
 }
 
@@ -624,6 +667,7 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
     BOOL ok = service.status == SMAppServiceStatusEnabled ? [service unregisterAndReturnError:&error]
                                                           : [service registerAndReturnError:&error];
     if (!ok) [self alert:@"This setting could not be changed." details:error.localizedDescription];
+    [_window refresh]; // also puts the box back if it failed
 }
 
 - (void)forgetPairings:(id)sender {
@@ -637,6 +681,7 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
     [self forgetTarget];
     [_pairings removeAllObjects];
     [self savePairings];
+    [_window refresh];
 }
 
 @end
@@ -653,6 +698,9 @@ int main(void) {
         [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
         [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
         [main addItemWithTitle:@"" action:NULL keyEquivalent:@""].submenu = edit;
+        NSMenu *window = [[NSMenu alloc] initWithTitle:@"Window"];
+        [window addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
+        [main addItemWithTitle:@"" action:NULL keyEquivalent:@""].submenu = window;
         NSApp.mainMenu = main;
         [NSApp run];
     }

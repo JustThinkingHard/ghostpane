@@ -38,6 +38,10 @@ jobs:
         run: ./windows/Tests/installer.ps1
       - uses: actions/upload-artifact@v7
         with:
+          name: Windows-screenshots
+          path: ${{ runner.temp }}/self-test.log*
+      - uses: actions/upload-artifact@v7
+        with:
           name: Ghostpane-Windows
           path: windows/output/Ghostpane-Setup.exe
           if-no-files-found: error
@@ -47,7 +51,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: make dmg build/link_test build/hevc_check
+      - run: make dmg build/link_test build/hevc_check build/window_test
       - uses: actions/upload-artifact@v7
         with:
           name: Ghostpane-Mac

@@ -11,21 +11,23 @@ Use the monitor of a Windows PC as a wireless extra display for your Mac.
 ## Install
 
 **PC:** run `Ghostpane-Setup.exe`. Windows may warn that the publisher is
-unknown: choose *More info*, then *Run anyway*. Ghostpane then waits in the
-notification area, and starts with Windows.
+unknown: choose *More info*, then *Run anyway*. If Smart App Control is on,
+Windows blocks Ghostpane, because it is not signed yet. The window shows whether
+the PC is ready for a Mac. Once closed, Ghostpane keeps waiting in the
+notification area, and it starts with Windows.
 
 **Mac:** open the `.dmg` and drag Ghostpane to Applications. The first time,
 macOS refuses to open it: go to System Settings > Privacy & Security and click
-*Open Anyway*. Then click the Ghostpane icon in the menu bar and choose your PC:
+*Open Anyway*. The window lists the PCs on your network:
 
-1. Allow screen recording when asked, and reopen Ghostpane.
-2. Choose the PC again, and type the code it shows.
+1. Click *Allow* to turn on screen recording, and reopen Ghostpane.
+2. Click *Connect* next to your PC, and type the code it shows.
 
 From then on, Ghostpane connects by itself whenever it is open. Press `q` or
 `Esc` on the PC to close the display.
 
 If the PC is not listed, use *Connect by Address*. The address is in the
-Ghostpane menu on the PC.
+Ghostpane window on the PC.
 
 ## Security
 

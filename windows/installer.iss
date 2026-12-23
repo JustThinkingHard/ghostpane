@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6B0B4C52-6E9B-4B5E-9B0E-3C6A2F2D7A11}
 AppName=Ghostpane
-AppVersion=0.2.0
+AppVersion=0.3.0
 AppPublisher=JustThinkingHard
 AppPublisherURL=https://github.com/JustThinkingHard/ghostpane
 DefaultDirName={autopf}\Ghostpane
@@ -27,7 +27,10 @@ Source: "dist\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Name: "{autoprograms}\Ghostpane"; Filename: "{app}\Ghostpane.exe"
 
 [Registry]
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Ghostpane"; ValueData: """{app}\Ghostpane.exe"""; Flags: uninsdeletevalue
+; The app manages its own entry, per user. 0.2.0 had one for every user.
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Ghostpane"; Flags: deletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Ghostpane"; Flags: uninsdeletevalue dontcreatekey
+Root: HKCU; Subkey: "Software\Ghostpane"; ValueType: none; Flags: uninsdeletekey dontcreatekey
 
 [Run]
 ; Every profile, since Windows often marks home networks as public, but only from the local network.

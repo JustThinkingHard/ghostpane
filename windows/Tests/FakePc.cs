@@ -71,7 +71,7 @@ static class FakePc
             string line;
             while ((line = Console.ReadLine()) != null && line != "quit")
             {
-                if (line == "forget") server.ForgetMacs();
+                if (line == "forget") foreach (var mac in store.Macs()) server.Forget(mac.Key);
                 if (line == "freeze") Frozen = true;
             }
         }
