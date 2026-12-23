@@ -1,6 +1,7 @@
 // The app's window. Created when opened and freed when closed.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -13,7 +14,7 @@ namespace Ghostpane
         public bool Visible;         // announced on the network
         public string Name, Address, Monitor; // Address is null without a network
         public List<KeyValuePair<string, string>> Macs; // id -> name
-        public bool StartsWithWindows;
+        public bool? StartsWithWindows; // null when only Windows Settings can change it
     }
 
     sealed class StatusWindow : Form
@@ -25,7 +26,6 @@ namespace Ghostpane
         readonly Label _dot, _title, _detail, _name, _address, _monitor, _noMacs;
         readonly ListBox _macs;
         readonly Button _forgetButton;
-        readonly CheckBox _start;
         readonly Timer _timer;
         List<KeyValuePair<string, string>> _shown = new List<KeyValuePair<string, string>>();
 
@@ -61,9 +61,7 @@ namespace Ghostpane
             _forgetButton.Click += (s, e) => ForgetSelected();
             _noMacs = Add("", 20, 240, 380, 40, 9, Color.Black);
             Line(348);
-            _start = new CheckBox { Text = "Start with Windows", Bounds = new Rectangle(20, 364, 380, 24), Checked = state().StartsWithWindows };
-            _start.CheckedChanged += (s, e) => setStart(_start.Checked);
-            Controls.AddRange(new Control[] { _macs, _forgetButton, _start });
+            Controls.AddRange(new Control[] { _macs, _forgetButton, StartOption(state().StartsWithWindows, setStart) });
             ResumeLayout(false);
 
             UpdateState();
@@ -105,6 +103,20 @@ namespace Ghostpane
             Set(_noMacs, "None yet. Open Ghostpane on your Mac and choose " + s.Name + ".");
             _noMacs.Visible = s.Macs.Count == 0;
             _macs.Visible = _forgetButton.Visible = s.Macs.Count > 0;
+        }
+
+        static Control StartOption(bool? starts, Action<bool> setStart)
+        {
+            var bounds = new Rectangle(20, 364, 380, 24);
+            if (starts == null)
+            {
+                var link = new LinkLabel { Text = "Choose whether Ghostpane starts with Windows...", Bounds = bounds };
+                link.LinkClicked += (s, e) => Process.Start("ms-settings:startupapps");
+                return link;
+            }
+            var box = new CheckBox { Text = "Start with Windows", Bounds = bounds, Checked = starts.Value };
+            box.CheckedChanged += (s, e) => setStart(box.Checked);
+            return box;
         }
 
         void Header(Color color, string title, string detail)

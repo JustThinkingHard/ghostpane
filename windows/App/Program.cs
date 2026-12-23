@@ -6,7 +6,9 @@ using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -97,7 +99,7 @@ namespace Ghostpane
                 Address = Addresses(),
                 Monitor = monitor,
                 Macs = _store.Macs(),
-                StartsWithWindows = Autostart.Enabled,
+                StartsWithWindows = Autostart.ManagedByWindows ? (bool?)null : Autostart.Enabled,
             };
         }
 
@@ -193,6 +195,20 @@ namespace Ghostpane
     {
         const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run", Settings = @"Software\Ghostpane";
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern int GetCurrentPackageFullName(ref int length, StringBuilder name);
+        const int NoPackage = 15700;
+
+        // The Store version declares its startup in its manifest, and Windows
+        // Settings turns it on and off.
+        public static readonly bool ManagedByWindows = InPackage();
+
+        static bool InPackage()
+        {
+            int length = 0;
+            return GetCurrentPackageFullName(ref length, null) != NoPackage;
+        }
+
         public static bool Enabled
         {
             get { using (RegistryKey key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue("Ghostpane") != null; }
@@ -209,6 +225,7 @@ namespace Ghostpane
 
         public static void EnableOnFirstRun()
         {
+            if (ManagedByWindows) return;
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Settings))
             {
                 if (key.GetValue("Configured") != null) return;
