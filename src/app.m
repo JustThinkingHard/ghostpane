@@ -9,6 +9,7 @@ static const char SERVICE[] = "_ghostpane._tcp";
 static NSString *const DEFAULT_PORT = @"47800";
 static NSString *const TARGET = @"target";   // the PC to stay connected to
 static NSString *const LARGE_TEXT = @"largeText";
+static NSString *const SHOW_MENU = @"io.github.justthinkinghard.ghostpane.show";
 static const double KEEP_DISPLAY = 15; // seconds the display outlives a lost connection
 static const double BITRATE = 50;      // Mb/s
 
@@ -48,6 +49,7 @@ static void later(void (^block)(void)) {
     int _streamFailures; // in a row, reset once frames get through
     NSTimer *_retry, *_dropDisplay;
     NSAlert *_codeAlert;
+    BOOL _menuOpen;
 }
 
 #pragma mark - Start and stop
@@ -55,6 +57,10 @@ static void later(void (^block)(void)) {
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     NSString *me = NSBundle.mainBundle.bundleIdentifier;
     if (me && [NSRunningApplication runningApplicationsWithBundleIdentifier:me].count > 1) {
+        [NSDistributedNotificationCenter.defaultCenter postNotificationName:SHOW_MENU
+                                                                     object:nil
+                                                                   userInfo:nil
+                                                         deliverImmediately:YES];
         [NSApp terminate:nil];
         return;
     }
@@ -66,6 +72,11 @@ static void later(void (^block)(void)) {
     _item.menu.autoenablesItems = NO;
     [self setStatus:nil];
     [self startBrowsing];
+    [NSDistributedNotificationCenter.defaultCenter addObserver:self
+                                                      selector:@selector(showMenu)
+                                                          name:SHOW_MENU
+                                                        object:nil
+                                            suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
 
     NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
     [center addObserver:self selector:@selector(willSleep) name:NSWorkspaceWillSleepNotification object:nil];
@@ -80,7 +91,14 @@ static void later(void (^block)(void)) {
     if (last && _pairings[last]) {
         _target = [self pcForKey:last];
         [self connectMayPair:NO];
+    } else if (!_pairings.count) {
+        [self showMenu]; // first use: there is no window to show that it opened
     }
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    [self showMenu];
+    return NO;
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
@@ -158,6 +176,7 @@ static void later(void (^block)(void)) {
                     if (!self->_link && self->_retry) [self retryNow]; // it is back
                 }
             }
+            if (self->_menuOpen) [self menuNeedsUpdate:self->_item.menu];
         });
     __weak App *weakSelf = self;
     nw_browser_set_state_changed_handler(_browser, ^(nw_browser_state_t state, nw_error_t error) {
@@ -465,6 +484,27 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
 
 #pragma mark - Interface
 
+// Opens the menu near the top of the screen. The icon may be out of sight, in
+// a crowded menu bar or behind the notch.
+- (void)showMenu {
+    later(^{
+        if (self->_menuOpen || NSApp.modalWindow) return;
+        [NSApp activateIgnoringOtherApps:YES];
+        NSRect area = NSScreen.screens.firstObject.visibleFrame;
+        [self->_item.menu popUpMenuPositioningItem:nil
+                                        atLocation:NSMakePoint(NSMidX(area) - 120, NSMaxY(area) - 40)
+                                            inView:nil];
+    });
+}
+
+- (void)menuWillOpen:(NSMenu *)menu {
+    _menuOpen = YES;
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
+    _menuOpen = NO;
+}
+
 - (void)alert:(NSString *)title details:(NSString *)details {
     later(^{
         NSAlert *alert = [[NSAlert alloc] init];
@@ -496,7 +536,6 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
     _status = status;
     NSString *symbol = _connected ? @"rectangle.on.rectangle.fill" : @"rectangle.on.rectangle";
     _item.button.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@"Ghostpane"];
-    _item.button.appearsDisabled = !_connected;
     _item.button.toolTip = status ?: @"Ghostpane";
 }
 
