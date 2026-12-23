@@ -12,7 +12,10 @@ CFLAGS := -O2 -std=gnu17 -fobjc-arc -Isrc -arch arm64 -mmacosx-version-min=14.0 
 LDLIBS := $(addprefix -framework ,AppKit CoreGraphics CoreMedia CoreVideo Network \
           ScreenCaptureKit Security ServiceManagement VideoToolbox)
 HEADERS := $(wildcard src/*.h) Makefile
-APP := $(BUILD)/Ghostpane.app
+# Spotlight skips ".noindex" folders: a second Ghostpane in the app list is
+# confusing, and macOS may give it the permissions meant for the installed one.
+PRIVATE := $(BUILD)/app.noindex
+APP := $(PRIVATE)/Ghostpane.app
 
 all: $(APP)
 
@@ -35,9 +38,9 @@ $(BUILD)/Ghostpane.icns: $(BUILD)/icon
 	iconutil -c icns $(BUILD)/Ghostpane.iconset -o $@
 
 dmg: $(APP)
-	rm -rf $(BUILD)/dmg $(BUILD)/Ghostpane-$(VERSION).dmg && mkdir $(BUILD)/dmg
-	cp -R $(APP) $(BUILD)/dmg && ln -s /Applications $(BUILD)/dmg/Applications
-	hdiutil create -quiet -volname Ghostpane -srcfolder $(BUILD)/dmg -format UDZO $(BUILD)/Ghostpane-$(VERSION).dmg
+	rm -rf $(PRIVATE)/dmg $(BUILD)/Ghostpane-$(VERSION).dmg && mkdir $(PRIVATE)/dmg
+	cp -R $(APP) $(PRIVATE)/dmg && ln -s /Applications $(PRIVATE)/dmg/Applications
+	hdiutil create -quiet -volname Ghostpane -srcfolder $(PRIVATE)/dmg -format UDZO $(BUILD)/Ghostpane-$(VERSION).dmg
 
 $(BUILD)/link_test: tests/link_test.m src/link.m src/stream.m $(HEADERS)
 	mkdir -p $(BUILD)

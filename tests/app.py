@@ -4,7 +4,7 @@ Shows a real virtual display for a few seconds. usage: like run.py"""
 import os, plistlib, subprocess, tempfile, time
 import run as t
 
-APP = os.path.join(t.BUILD, 'Ghostpane.app/Contents/MacOS/Ghostpane')
+APP = os.path.join(t.BUILD, 'app.noindex/Ghostpane.app/Contents/MacOS/Ghostpane')
 
 def displays():
     return subprocess.run(['system_profiler', 'SPDisplaysDataType'], capture_output=True, text=True).stdout
