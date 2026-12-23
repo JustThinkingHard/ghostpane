@@ -1,4 +1,4 @@
-VERSION := 0.3.0
+VERSION := 0.3.1
 # A certificate name, or "-" for an ad hoc signature. With "-", macOS asks for
 # the screen recording permission again after each build. local.mk is not in
 # git, and can hold "SIGN := <certificate name>".

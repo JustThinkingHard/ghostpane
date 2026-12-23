@@ -7,7 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Ghostpane</AssemblyName>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
     <Product>Ghostpane</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Ghostpane.ico</ApplicationIcon>

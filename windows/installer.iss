@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6B0B4C52-6E9B-4B5E-9B0E-3C6A2F2D7A11}
 AppName=Ghostpane
-AppVersion=0.3.0
+AppVersion=0.3.1
 AppPublisher=JustThinkingHard
 AppPublisherURL=https://github.com/JustThinkingHard/ghostpane
 DefaultDirName={autopf}\Ghostpane

@@ -22,7 +22,12 @@ for ($i = 0; $i -lt 60 -and -not $client; $i++) {
 Check 'listens' ($null -ne $client)
 if ($client) { $client.Close() }
 $process = Get-Process Ghostpane -ErrorAction SilentlyContinue | Select-Object -First 1
-Check 'shows its window' ($process -and $process.MainWindowHandle -ne 0)
+# It starts listening shortly before it shows its window.
+for ($i = 0; $i -lt 40 -and $process -and $process.MainWindowHandle -eq 0; $i++) {
+    Start-Sleep -Milliseconds 250
+    $process.Refresh()
+}
+Check 'shows its window' ($process -and $process.MainWindowHandle -ne 0) "after $($i * 250) ms"
 $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).Ghostpane
 Check 'leaves startup to Windows' (-not $run) $run
 if ($process) { Stop-Process $process }
