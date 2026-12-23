@@ -555,6 +555,12 @@ static nw_endpoint_t endpointFromAddress(NSString *address) {
     [self toggleLogin:nil];
 }
 
+// Closing the window quits. Opened at login, the app has no window and stays
+// in the menu bar.
+- (void)windowDidClose {
+    [NSApp terminate:nil];
+}
+
 // Those on the network, then the paired ones that are not.
 - (NSArray<PC *> *)knownPCs {
     NSMutableDictionary<NSString *, PC *> *pcs = [_found mutableCopy];

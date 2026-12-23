@@ -183,6 +183,7 @@ static NSStackView *line(NSView *icon, NSView *text, NSButton *button) {
     _rows = nil;
     _permission = nil;
     _largeText = _openAtLogin = nil;
+    [self.delegate windowDidClose];
 }
 
 - (void)pressPC:(NSButton *)sender {

@@ -3,6 +3,7 @@
 
 @interface Sample : NSObject <StatusWindowDelegate>
 @property WindowState *state;
+@property int closed;
 @end
 @implementation Sample
 - (WindowState *)windowState { return self.state; }
@@ -11,6 +12,7 @@
 - (void)windowDidPressConnectByAddress {}
 - (void)windowDidToggleLargeText {}
 - (void)windowDidToggleOpenAtLogin {}
+- (void)windowDidClose { self.closed++; }
 @end
 
 static PCRow *row(NSString *name, NSString *detail, NSString *button) {
@@ -56,7 +58,8 @@ int main(int argc, char **argv) {
                 NSString *file = [NSString stringWithFormat:@"%s/%@-%@.png", argv[1], name, appearance];
                 [[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES];
                 [window.window close];
-                if (window.window) return 1; // must not keep anything once closed
+                if (window.window || sample.closed != 1) return 1;
+                sample.closed = 0;
             }
         }
     }

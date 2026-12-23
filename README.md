@@ -23,7 +23,8 @@ macOS refuses to open it: go to System Settings > Privacy & Security and click
 1. Click *Allow* to turn on screen recording, and reopen Ghostpane.
 2. Click *Connect* next to your PC, and type the code it shows.
 
-From then on, Ghostpane connects by itself whenever it is open. Press `q` or
+From then on, Ghostpane connects by itself whenever it is open. Closing its
+window on the Mac quits it and removes the display: minimize it instead. Press `q` or
 `Esc` on the PC to close the display.
 
 If the PC is not listed, use *Connect by Address*. The address is in the

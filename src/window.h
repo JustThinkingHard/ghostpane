@@ -23,11 +23,12 @@ typedef NS_ENUM(NSInteger, WindowLevel) { WindowIdle, WindowBusy, WindowConnecte
 - (void)windowDidPressConnectByAddress;
 - (void)windowDidToggleLargeText;
 - (void)windowDidToggleOpenAtLogin;
+- (void)windowDidClose;
 @end
 
 @interface StatusWindow : NSObject
 @property(nonatomic, weak) id<StatusWindowDelegate> delegate;
-@property(nonatomic, readonly) NSWindow *window; // nil while closed: it costs nothing then
+@property(nonatomic, readonly) NSWindow *window; // nil while closed
 - (void)show;
 - (void)refresh; // does nothing while closed
 @end
