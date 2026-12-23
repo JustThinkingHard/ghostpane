@@ -13,6 +13,8 @@ catch { Write-Host "::error::store: install $_"; exit 1 }
 $name = (Get-Content "$PSScriptRoot\..\store\identity.json" -Raw | ConvertFrom-Json).name
 $package = Get-AppxPackage $name
 Check 'installed' ($null -ne $package) $package.PackageFullName
+Check 'identity given by the Store' ($package.PackageFamilyName -eq 'JustThinkingHard.Ghostpane_e6whq6traw0sr') $package.PackageFamilyName
+Check 'version accepted by the Store' ($package.Version -match '^[1-9]\d*\.\d+\.\d+\.0$') $package.Version
 Start-Process explorer.exe "shell:AppsFolder\$($package.PackageFamilyName)!Ghostpane"
 $client = $null
 for ($i = 0; $i -lt 60 -and -not $client; $i++) {

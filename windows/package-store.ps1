@@ -5,12 +5,15 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 $identity = Get-Content store\identity.json -Raw | ConvertFrom-Json
-$version = ([xml](Get-Content App\Ghostpane.csproj)).Project.PropertyGroup.Version
+$version = [version]([xml](Get-Content App\Ghostpane.csproj)).Project.PropertyGroup.Version
+# The Store refuses versions starting with 0, and they can only go up: 0.3.1
+# becomes 1.0.301. The first version after 0.x must therefore be at least 1.1.0.
+if ($version.Major -eq 0) { $version = [version]"1.0.$($version.Minor * 100 + $version.Build)" }
 New-Item -ItemType Directory -Force dist-store, output | Out-Null
 Copy-Item dist\* dist-store -Recurse -Force
 Copy-Item store\Assets dist-store -Recurse -Force
 $manifest = Get-Content store\AppxManifest.xml -Raw
-$manifest = $manifest.Replace('@version@', $version)
+$manifest = $manifest.Replace('@version@', $version.ToString(3))
 foreach ($key in 'name', 'publisher', 'publisherDisplayName') {
     $manifest = $manifest.Replace("@$key@", [System.Security.SecurityElement]::Escape($identity.$key))
 }
