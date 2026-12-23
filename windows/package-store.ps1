@@ -1,0 +1,21 @@
+# Builds windows\output\Ghostpane-Store.msix from windows\dist. Run package.ps1 first.
+# The package is not signed: the Microsoft Store signs it. store\identity.json must
+# hold the values shown in Partner Center, under Product identity.
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+$identity = Get-Content store\identity.json -Raw | ConvertFrom-Json
+$version = ([xml](Get-Content App\Ghostpane.csproj)).Project.PropertyGroup.Version
+New-Item -ItemType Directory -Force dist-store, output | Out-Null
+Copy-Item dist\* dist-store -Recurse -Force
+Copy-Item store\Assets dist-store -Recurse -Force
+$manifest = Get-Content store\AppxManifest.xml -Raw
+$manifest = $manifest.Replace('@version@', $version)
+foreach ($key in 'name', 'publisher', 'publisherDisplayName') {
+    $manifest = $manifest.Replace("@$key@", [System.Security.SecurityElement]::Escape($identity.$key))
+}
+Set-Content dist-store\AppxManifest.xml $manifest -Encoding utf8
+
+$makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1
+$log = & $makeappx.FullName pack /o /d dist-store /p output\Ghostpane-Store.msix 2>&1
+if ($LASTEXITCODE) { throw "makeappx: $($log | Select-String error)" }

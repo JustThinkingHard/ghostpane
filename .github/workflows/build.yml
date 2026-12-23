@@ -1,0 +1,87 @@
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  windows-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Protocol and attack tests
+        run: |
+          dotnet build windows/Tests/FakePc.csproj -v quiet
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/run.py windows/Tests/bin/Debug/net48/FakePc.exe raw | Tee-Object -Variable out
+          $code = $LASTEXITCODE
+          $out | Where-Object { $_ -like 'FAIL*' } | ForEach-Object { Write-Host "::error::$_" }
+          exit $code
+
+  windows-app:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Package
+        run: |
+          try { ./windows/package.ps1 } catch { Write-Host "::error::$_"; exit 1 }
+      - name: Install and check
+        run: ./windows/Tests/installer.ps1
+      - name: Store package
+        run: |
+          try { ./windows/package-store.ps1 } catch { Write-Host "::error::$_"; exit 1 }
+      - name: Install and check the Store version
+        run: ./windows/Tests/store.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ghostpane-Store
+          path: windows/output/Ghostpane-Store.msix
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Windows-screenshots
+          path: ${{ runner.temp }}/self-test.log*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ghostpane-Windows
+          path: windows/output/Ghostpane-Setup.exe
+          if-no-files-found: error
+
+  # A tag such as v0.3.1 prepares a draft release. The signed .dmg is added by
+  # hand, since the certificate is not on GitHub, and then it can be published.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows-tests, windows-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Ghostpane-Windows
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Ghostpane ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md Ghostpane-Setup.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: make dmg build/link_test build/hevc_check build/window_test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ghostpane-Mac
+          path: build/Ghostpane-*.dmg
+          if-no-files-found: error

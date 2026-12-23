@@ -1,0 +1,7 @@
+build/
+.tools/
+bin/
+obj/
+__pycache__/
+.DS_Store
+local.mk
