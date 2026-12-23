@@ -7,7 +7,7 @@ SIGN ?= -
 DOTNET ?= dotnet
 BUILD ?= build
 
-CFLAGS := -O2 -g -std=gnu17 -fobjc-arc -Isrc -arch arm64 -mmacosx-version-min=14.0 \
+CFLAGS := -O2 -std=gnu17 -fobjc-arc -Isrc -arch arm64 -mmacosx-version-min=14.0 \
           -Wall -Wextra -Werror -Wno-unused-parameter
 LDLIBS := $(addprefix -framework ,AppKit CoreGraphics CoreMedia CoreVideo Network \
           ScreenCaptureKit Security ServiceManagement VideoToolbox)
