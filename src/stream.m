@@ -1,12 +1,13 @@
 #import "stream.h"
-#import "net.h"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
-#include <sys/socket.h>
 
-// Frames being encoded or sent. Beyond this, new frames replace each other
-// before encoding, so a slow link lowers the frame rate, never adds latency.
-enum { MAX_IN_FLIGHT = 3 };
+// Frames being encoded, or sent and not acknowledged: about 35 ms' worth.
+// Beyond this, new frames replace each other before encoding, so a slow link
+// lowers the frame rate, never adds latency.
+static int maxInFlight(double fps) {
+    return MAX(3, (int)ceil(fps * 0.035));
+}
 
 // A still screen produces no frames. Repeating the last one lets the encoder
 // sharpen it, quickly at first, and then tells us if the PC has gone.
@@ -28,11 +29,10 @@ static double now(void) {
 @end
 
 @implementation Streamer {
-    int _fd;
+    Link *_link;
     StreamOptions _o;
     void (^_onFailure)(NSString *);
     dispatch_queue_t _work; // owns all the state below
-    dispatch_queue_t _send;
     dispatch_source_t _timer;
     SCStream *_stream;
     VTCompressionSessionRef _encoder;
@@ -51,17 +51,16 @@ static double now(void) {
     size_t _bytes;
 }
 
-- (instancetype)initWithSocket:(int)fd
-                       options:(StreamOptions)options
-                     onFailure:(void (^)(NSString *))onFailure {
+- (instancetype)initWithLink:(Link *)link
+                     options:(StreamOptions)options
+                   onFailure:(void (^)(NSString *))onFailure {
     if ((self = [super init])) {
-        _fd = fd;
+        _link = link;
         _o = options;
         _onFailure = onFailure;
         dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
             DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
         _work = dispatch_queue_create("ghostpane.work", attr);
-        _send = dispatch_queue_create("ghostpane.send", attr);
     }
     return self;
 }
@@ -93,9 +92,9 @@ static double now(void) {
 }
 
 - (void)stop {
-    shutdown(_fd, SHUT_RDWR); // Unblocks a send in progress.
     dispatch_sync(_work, ^{
         self->_stopped = YES;
+        self->_onFailure = nil;
         if (self->_timer) dispatch_source_cancel(self->_timer);
         [self->_stream stopCaptureWithCompletionHandler:nil];
         self->_stream = nil;
@@ -190,7 +189,7 @@ static double now(void) {
         double interval = _repeats < FAST_REPEATS ? FAST_REPEAT_INTERVAL : SLOW_REPEAT_INTERVAL;
         if (now() - _lastEncode >= interval * 0.75) [self encodeLatest];
     }
-    if (_o.stats) [self printStats];
+    if (now() - _statsStart >= 2) [self reportStats];
 }
 
 // Grey ramp with a white bar moving across it. The bottom quarter is noise,
@@ -279,7 +278,7 @@ static double now(void) {
 }
 
 - (void)encodeLatest {
-    if (_stopped || !_latest || _inFlight >= MAX_IN_FLIGHT) return;
+    if (_stopped || !_latest || _inFlight >= maxInFlight(_o.fps)) return;
     // Evenly spaced whatever the real timing: it gives each frame the same size
     // budget. With real times, the encoder makes frames bigger as a slow link
     // lowers the frame rate, and latency climbs. Raw HEVC carries no timestamps.
@@ -296,7 +295,7 @@ static double now(void) {
                 data = annexB(sample);
                 if (!data) status = kVTVideoEncoderMalfunctionErr;
             }
-            [self send:data status:status start:start];
+            [self encoded:data status:status start:start];
         });
     if (err) {
         _inFlight--;
@@ -349,42 +348,46 @@ static NSData *annexB(CMSampleBufferRef sample) {
 
 #pragma mark - Send
 
-- (void)send:(NSData *)data status:(OSStatus)status start:(double)start {
-    dispatch_async(_send, ^{
-        int error = data ? netSend(self->_fd, data.bytes, data.length) : 0;
-        double latency = now() - start;
-        dispatch_async(self->_work, ^{
-            self->_inFlight--;
-            if (self->_stopped) return;
-            if (status) {
-                [self fail:[NSString stringWithFormat:@"encoding failed (%d)", (int)status]];
-            } else if (error == EPIPE || error == ECONNRESET) {
-                [self fail:@"the PC closed the connection"];
-            } else if (error) {
-                [self fail:[NSString stringWithFormat:@"connection lost: %s", strerror(error)]];
-            } else {
-                if (data) {
+- (void)encoded:(NSData *)data status:(OSStatus)status start:(double)start {
+    dispatch_async(_work, ^{
+        if (self->_stopped) return;
+        if (status) {
+            [self fail:[NSString stringWithFormat:@"encoding failed (%d)", (int)status]];
+        } else if (data) {
+            [self->_link sendFrame:data onAck:^{
+                double latency = now() - start;
+                dispatch_async(self->_work, ^{
                     self->_sent++;
                     self->_bytes += data.length;
                     self->_latencySum += latency;
                     self->_latencyMax = MAX(self->_latencyMax, latency);
-                }
-                if (self->_dirty) [self encodeLatest];
-            }
-        });
+                    [self frameDone];
+                });
+            }];
+        } else { // dropped by the encoder
+            [self frameDone];
+        }
     });
 }
 
-- (void)printStats {
+- (void)frameDone {
+    _inFlight--;
+    if (_dirty) [self encodeLatest];
+}
+
+- (void)reportStats {
     double elapsed = now() - _statsStart;
-    if (elapsed < 2) return;
-    printf("%.0f fps, %.1f Mb/s, encode+send %.1f ms (max %.1f), %u skipped\n", _sent / elapsed,
-           _bytes * 8 / elapsed / 1e6, _sent ? _latencySum / _sent * 1000 : 0, _latencyMax * 1000,
-           _skipped);
+    StreamStats stats = {.fps = _sent / elapsed,
+                         .mbps = _bytes * 8 / elapsed / 1e6,
+                         .latency = _sent ? _latencySum / _sent : 0,
+                         .maxLatency = _latencyMax,
+                         .skipped = _skipped};
     _statsStart = now();
     _sent = _skipped = 0;
     _bytes = 0;
     _latencySum = _latencyMax = 0;
+    void (^handler)(StreamStats) = self.onStats;
+    if (handler) dispatch_async(dispatch_get_main_queue(), ^{ handler(stats); });
 }
 
 @end
