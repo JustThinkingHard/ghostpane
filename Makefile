@@ -1,6 +1,8 @@
 VERSION := 0.3.0
 # A certificate name, or "-" for an ad hoc signature. With "-", macOS asks for
-# the screen recording permission again after each build.
+# the screen recording permission again after each build. local.mk is not in
+# git, and can hold "SIGN := <certificate name>".
+-include local.mk
 SIGN ?= -
 DOTNET ?= dotnet
 BUILD ?= build
